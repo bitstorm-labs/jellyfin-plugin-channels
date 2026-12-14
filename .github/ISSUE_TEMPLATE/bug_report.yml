@@ -1,0 +1,39 @@
+name: Bug report
+description: Something isn't working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A channel that is "off air" at some hours may just have a gap between dayparts or a season window; the dashboard shows uncovered hours when you edit it.
+  - type: input
+    id: plugin
+    attributes:
+      label: Channels version
+      placeholder: e.g. 0.11.0.0 (Dashboard → Plugins)
+    validations:
+      required: true
+  - type: input
+    id: jellyfin
+    attributes:
+      label: Jellyfin version and install type
+      placeholder: e.g. 12.1.0, Docker
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client, if it matters
+      placeholder: e.g. Sashimi on Apple TV, Jellyfin web
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Lines mentioning Jellyfin.Plugin.Channels from the Jellyfin log. Remove server addresses and API keys.
+      render: text
