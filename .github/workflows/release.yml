@@ -99,22 +99,25 @@ jobs:
   # discoverable. It checks out main (which only changes through reviewed pull
   # requests), never the tag, and runs only main's update_manifest.py.
   #
-  # main's rulesets require pull requests and the CI check, and GITHUB_TOKEN
-  # cannot bypass a ruleset. The bitstorm-bot app can, so the push goes out
-  # with the app's token when its Actions secrets (BOT_APP_ID,
-  # BOT_APP_PRIVATE_KEY) are set. The token is minted after checkout, scoped to
+  # When main's rulesets require pull requests and the CI check, GITHUB_TOKEN
+  # cannot push there: it can't be a ruleset bypass actor. The bitstorm-bot
+  # app can, so the push goes out with the app's token when BOT_APP_ID and
+  # BOT_APP_PRIVATE_KEY are both set. They live as secrets of the `release`
+  # environment, which only tags (v*) and main may deploy to, so pull request
+  # runs never see the app key. The token is minted after checkout, scoped to
   # contents:write on this repo, and only ever handed to `git push` through an
-  # env variable; it is never written to .git/config. Without the secrets the
+  # env variable; it is never written to .git/config. Without both secrets the
   # push falls back to GITHUB_TOKEN, which only works while main accepts
   # direct pushes.
   manifest:
     needs: publish
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
-      HAS_BOT: ${{ secrets.BOT_APP_ID != '' }}
+      HAS_BOT: ${{ secrets.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,5 +174,5 @@ jobs:
             git commit -m "chore: update manifest.json for $TAG" || true
             sleep 5
           done
-          echo "::error::could not push manifest.json after 5 attempts; $TAG is released but not listed in the plugin repository. Are the bitstorm-bot Actions secrets set?" >&2
+          echo "::error::could not push manifest.json after 5 attempts; $TAG is released but not listed in the plugin repository. Are the bitstorm-bot secrets set on the release environment?" >&2
           exit 1
