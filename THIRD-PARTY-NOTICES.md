@@ -17,6 +17,15 @@ Used only to build and test (not shipped): [xUnit.net](https://github.com/xunit/
 [coverlet](https://github.com/coverlet-coverage/coverlet) (`coverlet.collector`; MIT),
 [Microsoft.NET.Test.Sdk](https://github.com/microsoft/vstest) (MIT).
 
+CI uses these GitHub Actions, all MIT-licensed and pinned to commit SHAs:
+[actions/checkout](https://github.com/actions/checkout),
+[actions/setup-dotnet](https://github.com/actions/setup-dotnet),
+[actions/create-github-app-token](https://github.com/actions/create-github-app-token),
+[actions/upload-artifact](https://github.com/actions/upload-artifact),
+[actions/download-artifact](https://github.com/actions/download-artifact),
+[softprops/action-gh-release](https://github.com/softprops/action-gh-release) and
+[dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata).
+
 ## Artwork
 
 The channel logos in `src/Jellyfin.Plugin.Channels/Logos/` were drawn for this
