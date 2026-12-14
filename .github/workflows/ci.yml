@@ -5,11 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token: CI only builds and tests, and runs for pull requests from forks.
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # Core and its tests are net9.0; the plugin shell is net10.0
