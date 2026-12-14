@@ -1,5 +1,7 @@
 using System.Net.Mime;
+using System.Security.Claims;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -24,14 +26,15 @@ namespace Jellyfin.Plugin.Channels;
 public class VirtualChannelsController : ControllerBase
 {
     private readonly ChannelService _channels;
+    private readonly ILibraryManager _libraryManager;
+    private readonly IUserManager _userManager;
 
-    public VirtualChannelsController(ChannelService channels, ILibraryManager libraryManager)
+    public VirtualChannelsController(ChannelService channels, ILibraryManager libraryManager, IUserManager userManager)
     {
         _channels = channels;
         _libraryManager = libraryManager;
+        _userManager = userManager;
     }
-
-    private readonly ILibraryManager _libraryManager;
 
     /// <summary>Every configured channel.</summary>
     [HttpGet]
@@ -230,7 +233,7 @@ public class VirtualChannelsController : ControllerBase
         var ids = guides.SelectMany(g => g.Programs.Select(p => p.ItemId)).Distinct().ToArray();
         var details = ids.Length == 0
             ? new Dictionary<Guid, BaseItem>()
-            : _libraryManager.GetItemList(new InternalItemsQuery { ItemIds = ids })
+            : VisibleItems(ids)
                 .GroupBy(item => item.Id)
                 .ToDictionary(g => g.Key, g => g.First());
 
@@ -258,6 +261,39 @@ public class VirtualChannelsController : ControllerBase
         }
 
         return Ok(guides);
+    }
+
+    /// <summary>
+    /// The guide's items that the caller may see. Channels are shared, so a
+    /// slot can hold an item from a library this user cannot open or above
+    /// their parental rating; its slot stays (the schedule is the same for
+    /// everyone) but its name, series and year are left out. A query by
+    /// ItemIds does not apply the user's library access on its own, hence
+    /// the per-item IsVisibleStandalone check Jellyfin's item endpoints use.
+    /// </summary>
+    private IEnumerable<BaseItem> VisibleItems(Guid[] ids)
+    {
+        var viewer = GuideViewer.From(
+            User.FindFirstValue(GuideViewer.UserIdClaim),
+            User.FindFirstValue(GuideViewer.IsApiKeyClaim),
+            User.IsInRole(GuideViewer.AdministratorRole));
+
+        switch (viewer.Kind)
+        {
+            case GuideViewerKind.ServerApiKey:
+                return _libraryManager.GetItemList(new InternalItemsQuery { ItemIds = ids });
+            case GuideViewerKind.User:
+                User? user = _userManager.GetUserById(viewer.UserId);
+                if (user is null)
+                {
+                    return [];
+                }
+
+                return _libraryManager.GetItemList(new InternalItemsQuery(user) { ItemIds = ids })
+                    .Where(item => item.IsVisibleStandalone(user));
+            default:
+                return [];
+        }
     }
 }
 

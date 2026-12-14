@@ -65,6 +65,11 @@ Signed-in users:
 | `GET /VirtualChannels/Logos` | the keys of the logos the plugin ships |
 | `GET /VirtualChannels/Logos/{key}` | one shipped logo (`?style=mono`); anonymous |
 
+Channels are shared by everyone, but the guide only names what the caller may
+see: an item from a library they can't open, or above their parental rating,
+keeps its slot and id but comes without a name, series or year. A server API key
+sees every title.
+
 `NowPlaying` answers `204 No Content` when the channel is off air. A gap in the
 schedule is a normal state, not an error. `StartPositionSeconds` is a
 join-in-progress offset and **must not** be written back as playback progress.
@@ -284,13 +289,33 @@ ad-hoc signing the host makes it *look* fixed while leaving it inconsistent with
 the Microsoft-signed libraries the MSBuild worker processes load, which then die
 with "Child node exited prematurely". Reinstall into a clean directory instead.
 
+## Contributing
+
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Security issues: [SECURITY.md](SECURITY.md), please, not a public issue.
+
+## Versioning
+
+Released as `vMAJOR.MINOR.PATCH` tags. Each tag builds the plugin, publishes a
+zip to [Releases](https://github.com/bitstorm-labs/jellyfin-plugin-channels/releases),
+and appends the version to `manifest.json`, so the repository URL above lists
+every release.
+
 ## Licence
 
-MIT.
+MIT — see [LICENSE](LICENSE).
 
 ## Credits
 
-Built on [Jellyfin](https://jellyfin.org/) (the Jellyfin project, GPL-2.0) and its
-`Jellyfin.Controller` plugin API. Sashimi is a separate Bitstorm Labs client for
-Jellyfin. Jellyfin is a separate project under its own license, and this plugin is
-not affiliated with or endorsed by it.
+Full details and licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+- [Jellyfin](https://jellyfin.org/) (GPL-2.0): the server this runs in, and its
+  `Jellyfin.Controller` plugin API.
+- Titles, genres and runtimes are the metadata Jellyfin already holds, often from
+  [TMDB](https://www.themoviedb.org/) and [TheTVDB](https://thetvdb.com/) via
+  Jellyfin's providers. This product uses that metadata but is not endorsed or
+  certified by TMDB or TheTVDB.
+- The channel logos were drawn for this project and are MIT like the code.
+
+Sashimi is a separate Bitstorm Labs client for Jellyfin. Channels is not
+affiliated with or endorsed by Jellyfin, TMDB or TheTVDB.

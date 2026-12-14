@@ -106,6 +106,16 @@
 
             // ---- helpers -------------------------------------------------
 
+            // Everything from the configuration goes through esc() before it
+            // is put into HTML: names, genres and tags are free text, and a
+            // quote or angle bracket would otherwise break the page or run
+            // as markup in an administrator's session.
+            function esc(v) {
+                return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+                });
+            }
+
             // Times are minutes past local midnight on the wire; the input
             // elements want HH:MM. 1440 means midnight at the end of the day.
             // A season boundary is stored as MMDD — 1031 is 31 October — and
@@ -156,7 +166,7 @@
                     if (f.MinYear) { parts.push('from ' + f.MinYear); }
                     if (f.AddedWithinDays) { parts.push('added in last ' + f.AddedWithinDays + 'd'); }
                     if (f.MaxYear) { parts.push('to ' + f.MaxYear); }
-                    return name + ' — ' + (parts.length ? parts.join(', ') : 'everything');
+                    return name + ' — ' + esc(parts.length ? parts.join(', ') : 'everything');
                 }
                 var n = (block.ItemIds || []).length;
                 return name + ' — ' + n + ' selected';
@@ -173,9 +183,9 @@
                         var programs = (c.Dayparts || []).length;
                         html += '<div class="listItem" style="padding:.6em 0;border-bottom:1px solid #333;'
                             + 'display:flex;align-items:center;justify-content:space-between;">'
-                            + '<div><div style="font-weight:600;">' + (c.Name || '(unnamed)') + '</div>'
+                            + '<div><div style="font-weight:600;">' + esc(c.Name || '(unnamed)') + '</div>'
                             + '<div class="fieldDescription">' + programs + ' daypart(s) &middot; '
-                            + (c.TimeZoneId || 'Etc/UTC') + '</div></div>'
+                            + esc(c.TimeZoneId || 'Etc/UTC') + '</div></div>'
                             + '<div><button is="emby-button" type="button" class="raised editChannel" '
                             + 'data-index="' + i + '"><span>Edit</span></button> '
                             + '<button is="emby-button" type="button" class="raised deleteChannel" '
@@ -251,7 +261,7 @@
                     : [selected, 'Etc/UTC'];
                 if (zones.indexOf(selected) < 0) { zones = [selected].concat(zones); }
                 $('channelTimeZone').innerHTML = zones.map(function (z) {
-                    return '<option value="' + z + '"' + (z === selected ? ' selected' : '') + '>' + z + '</option>';
+                    return '<option value="' + esc(z) + '"' + (z === selected ? ' selected' : '') + '>' + esc(z) + '</option>';
                 }).join('');
             }
 
@@ -262,7 +272,7 @@
                         + '<div style="display:flex;gap:.5em;align-items:flex-end;flex-wrap:wrap;">'
                         + '<div class="inputContainer" style="flex:2;min-width:10em;">'
                         + '<input is="emby-input" type="text" class="dpName" data-i="' + i + '" label="Daypart"'
-                        + ' value="' + (d.Name || '') + '" /></div>'
+                        + ' value="' + esc(d.Name || '') + '" /></div>'
                         + '<div class="inputContainer" style="flex:1;min-width:7em;">'
                         + '<input is="emby-input" type="time" class="dpStart" data-i="' + i + '" label="From"'
                         + ' value="' + minutesToHhmm(d.StartMinutes) + '" /></div>'
@@ -285,7 +295,7 @@
                         + ' label="Episodes per airing (0 = fill)" value="' + (d.EpisodesPerAiring == null ? 1 : d.EpisodesPerAiring) + '" /></div>'
                         + '<div class="inputContainer" style="flex:1;min-width:9em;">'
                         + '<input is="emby-input" type="text" class="dpFirstAiring" data-i="' + i + '"'
-                        + ' label="First airing" placeholder="YYYY-MM-DD" value="' + (d.FirstAiringDate || '') + '" /></div>'
+                        + ' label="First airing" placeholder="YYYY-MM-DD" value="' + esc(d.FirstAiringDate || '') + '" /></div>'
                         + '<div class="inputContainer" style="flex:1;min-width:8em;">'
                         + '<input is="emby-input" type="text" class="dpSeasonStart" data-i="' + i + '"'
                         + ' label="Season from" placeholder="MM-DD"'
@@ -471,10 +481,10 @@
             var logoKeys = [];
 
             function logoOptions(selected, noneLabel) {
-                var html = '<option value=""' + (selected ? '' : ' selected') + '>' + noneLabel + '</option>';
+                var html = '<option value=""' + (selected ? '' : ' selected') + '>' + esc(noneLabel) + '</option>';
                 logoKeys.forEach(function (k) {
-                    html += '<option value="' + k + '"' + (k === selected ? ' selected' : '') + '>'
-                        + k.replace(/-/g, ' ') + '</option>';
+                    html += '<option value="' + esc(k) + '"' + (k === selected ? ' selected' : '') + '>'
+                        + esc(k.replace(/-/g, ' ')) + '</option>';
                 });
                 return html;
             }
