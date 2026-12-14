@@ -1,6 +1,8 @@
 using System.Net.Mime;
 using System.Security.Claims;
+using Jellyfin.Data;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -142,48 +144,54 @@ public class VirtualChannelsController : ControllerBase
             return NotFound();
         }
 
-        var slot = _channels.GetNowPlaying(channelId, DateTime.UtcNow);
-        if (slot is null)
+        // A slot whose item this caller may not see is off air for them, and
+        // a hidden next item is not announced: no ids for things they can't
+        // open. Off air is a normal state, not a failure (a channel may simply
+        // have a gap overnight), so 204 lets a client show "off air" without
+        // treating it as an error.
+        var visible = new Dictionary<Guid, bool>();
+        bool CanSee(Guid id)
         {
-            // Off air is a normal state, not a failure: a channel may simply
-            // have a gap overnight. 204 lets a client show "off air" without
-            // treating it as an error.
-            return NoContent();
-        }
-
-        var value = slot.Value;
-        if (value.ItemId == Guid.Empty)
-        {
-            // A break before the next slot. The answer is the programme that
-            // starts when it ends, from its beginning, flagged so a client can
-            // show "up next" until then. A client that predates breaks ignores
-            // the flag and simply starts the programme a few minutes early —
-            // the right failure: nothing stops, nothing plays twice.
-            var upcoming = _channels.GetNowPlaying(channelId, value.EndUtc);
-            if (upcoming is null || upcoming.Value.ItemId == Guid.Empty)
+            if (!visible.TryGetValue(id, out var seen))
             {
-                return NoContent();
+                seen = VisibleItems([id]).Any(item => item.Id == id);
+                visible[id] = seen;
             }
 
-            return Ok(new NowPlayingDto
-            {
-                ItemId = upcoming.Value.ItemId,
-                StartPositionSeconds = 0,
-                StartUtc = upcoming.Value.StartUtc,
-                EndUtc = upcoming.Value.EndUtc,
-                NextItemId = upcoming.Value.NextItemId == Guid.Empty ? null : upcoming.Value.NextItemId,
-                IsBreak = true
-            });
+            return seen;
         }
 
-        return Ok(new NowPlayingDto
+        var answer = SlotVisibility.NowPlaying(
+            _channels.GetNowPlaying(channelId, DateTime.UtcNow),
+            at => _channels.GetNowPlaying(channelId, at),
+            CanSee);
+
+        // UpNext: a break before the next slot. The answer is the programme
+        // that starts when it ends, from its beginning, flagged so a client can
+        // show "up next" until then. A client that predates breaks ignores the
+        // flag and simply starts the programme a few minutes early: nothing
+        // stops, nothing plays twice.
+        return answer.Kind switch
         {
-            ItemId = value.ItemId,
-            StartPositionSeconds = value.OffsetSeconds,
-            StartUtc = value.StartUtc,
-            EndUtc = value.EndUtc,
-            NextItemId = value.NextItemId == Guid.Empty ? null : value.NextItemId
-        });
+            NowPlayingKind.Airing => Ok(new NowPlayingDto
+            {
+                ItemId = answer.Slot.ItemId,
+                StartPositionSeconds = answer.Slot.OffsetSeconds,
+                StartUtc = answer.Slot.StartUtc,
+                EndUtc = answer.Slot.EndUtc,
+                NextItemId = answer.NextItemId
+            }),
+            NowPlayingKind.UpNext => Ok(new NowPlayingDto
+            {
+                ItemId = answer.Slot.ItemId,
+                StartPositionSeconds = 0,
+                StartUtc = answer.Slot.StartUtc,
+                EndUtc = answer.Slot.EndUtc,
+                NextItemId = answer.NextItemId,
+                IsBreak = true
+            }),
+            _ => NoContent()
+        };
     }
 
     /// <summary>
@@ -208,14 +216,33 @@ public class VirtualChannelsController : ControllerBase
         var maxPrograms = Math.Max(200, (int)(window * 40));
 
         var numbers = _channels.Numbers();
-        var guides = _channels.GetChannelsInNumberOrder().Select(channel => new ChannelGuideDto
+        var channels = _channels.GetChannelsInNumberOrder()
+            .Select(channel => (Channel: channel, Slots: _channels.GetGuide(channel.Id, from, to, maxPrograms)))
+            .ToList();
+
+        // Names travel with the schedule. A day of guide is ~275 distinct
+        // items and a week is thousands; a client fetching each one by id
+        // (which is what the first tvOS guide did) cannot afford that, and a
+        // guide that shows ids while it catches up is not a guide.
+        // One query for all of them. A lookup per id was ~1,500 round trips on a
+        // cold cache: 15 s of the first week of guide after a restart.
+        var ids = channels.SelectMany(c => c.Slots.Select(s => s.ItemId)).Where(id => id != Guid.Empty).Distinct().ToArray();
+        var details = ids.Length == 0
+            ? new Dictionary<Guid, BaseItem>()
+            : VisibleItems(ids)
+                .GroupBy(item => item.Id)
+                .ToDictionary(g => g.Key, g => g.First());
+
+        // A slot the caller may not see (or whose item the library no longer
+        // has) is left out of their guide entirely, id included.
+        var guides = channels.Select(c => new ChannelGuideDto
         {
-            Id = channel.Id,
-            Number = numbers[channel.Id],
-            Name = channel.Name,
-            Description = channel.Description,
-            Logo = LogoFor(channel),
-            Programs = _channels.GetGuide(channel.Id, from, to, maxPrograms).Select(slot => new GuideEntryDto
+            Id = c.Channel.Id,
+            Number = numbers[c.Channel.Id],
+            Name = c.Channel.Name,
+            Description = c.Channel.Description,
+            Logo = LogoFor(c.Channel),
+            Programs = SlotVisibility.Visible(c.Slots, details.ContainsKey).Select(slot => new GuideEntryDto
             {
                 ItemId = slot.ItemId,
                 StartUtc = slot.StartUtc,
@@ -223,19 +250,6 @@ public class VirtualChannelsController : ControllerBase
                 StartPositionSeconds = slot.OffsetSeconds
             }).ToList()
         }).ToList();
-
-        // Names travel with the schedule. A day of guide is ~275 distinct
-        // items and a week is thousands; a client fetching each one by id —
-        // which is what the first tvOS guide did — cannot afford that, and a
-        // guide that shows ids while it catches up is not a guide.
-        // One query for all of them. A lookup per id was ~1,500 round trips on a
-        // cold cache — 15 s of the first week of guide after a restart.
-        var ids = guides.SelectMany(g => g.Programs.Select(p => p.ItemId)).Distinct().ToArray();
-        var details = ids.Length == 0
-            ? new Dictionary<Guid, BaseItem>()
-            : VisibleItems(ids)
-                .GroupBy(item => item.Id)
-                .ToDictionary(g => g.Key, g => g.First());
 
         foreach (var entry in guides.SelectMany(g => g.Programs))
         {
@@ -264,14 +278,20 @@ public class VirtualChannelsController : ControllerBase
     }
 
     /// <summary>
-    /// The guide's items that the caller may see. Channels are shared, so a
-    /// slot can hold an item from a library this user cannot open or above
-    /// their parental rating; its slot stays (the schedule is the same for
-    /// everyone) but its name, series and year are left out. A query by
-    /// ItemIds does not apply the user's library access on its own, hence
-    /// the per-item IsVisibleStandalone check Jellyfin's item endpoints use.
+    /// The items, of those asked for, that the caller may see. Channels are
+    /// shared, so a slot can hold an item from a library this user cannot open
+    /// or above their parental rating.
+    ///
+    /// One query. A user query already applies parental ratings, blocked
+    /// unrated items and blocked/allowed tags in the database, but a query by
+    /// ItemIds skips the library check Jellyfin adds to its other queries. So
+    /// the user's open libraries are worked out once (LibraryAccess) and
+    /// passed as TopParentIds, the same filter Jellyfin's own library views
+    /// use. Running IsVisibleStandalone per item instead walks every item's
+    /// parents and library paths, which is thousands of lookups for a week of
+    /// guide.
     /// </summary>
-    private IEnumerable<BaseItem> VisibleItems(Guid[] ids)
+    private List<BaseItem> VisibleItems(Guid[] ids)
     {
         var viewer = GuideViewer.From(
             User.FindFirstValue(GuideViewer.UserIdClaim),
@@ -281,7 +301,7 @@ public class VirtualChannelsController : ControllerBase
         switch (viewer.Kind)
         {
             case GuideViewerKind.ServerApiKey:
-                return _libraryManager.GetItemList(new InternalItemsQuery { ItemIds = ids });
+                return _libraryManager.GetItemList(new InternalItemsQuery { ItemIds = ids }).ToList();
             case GuideViewerKind.User:
                 User? user = _userManager.GetUserById(viewer.UserId);
                 if (user is null)
@@ -289,8 +309,32 @@ public class VirtualChannelsController : ControllerBase
                     return [];
                 }
 
-                return _libraryManager.GetItemList(new InternalItemsQuery(user) { ItemIds = ids })
-                    .Where(item => item.IsVisibleStandalone(user));
+                var query = new InternalItemsQuery(user) { ItemIds = ids };
+                var libraries = _libraryManager.GetUserRootFolder().Children.ToList();
+                var allowed = LibraryAccess.AllowedLibraries(
+                    libraries.Select(l => l.Id).ToList(),
+                    user.GetPreferenceValues<Guid>(PreferenceKind.BlockedMediaFolders),
+                    user.HasPermission(PermissionKind.EnableAllFolders),
+                    user.GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+                if (allowed is not null)
+                {
+                    // Items record the physical folder they live under as
+                    // their top parent, not the library itself.
+                    var topParents = libraries
+                        .Where(l => allowed.Contains(l.Id))
+                        .SelectMany(l => l is CollectionFolder folder ? folder.PhysicalFolderIds : [l.Id])
+                        .Distinct()
+                        .ToArray();
+                    if (topParents.Length == 0)
+                    {
+                        // An empty TopParentIds means "no filter", not "nothing".
+                        return [];
+                    }
+
+                    query.TopParentIds = topParents;
+                }
+
+                return _libraryManager.GetItemList(query).ToList();
             default:
                 return [];
         }

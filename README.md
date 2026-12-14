@@ -65,13 +65,16 @@ Signed-in users:
 | `GET /VirtualChannels/Logos` | the keys of the logos the plugin ships |
 | `GET /VirtualChannels/Logos/{key}` | one shipped logo (`?style=mono`); anonymous |
 
-Channels are shared by everyone, but the guide only names what the caller may
-see: an item from a library they can't open, or above their parental rating,
-keeps its slot and id but comes without a name, series or year. A server API key
-sees every title.
+Channels are shared by everyone, but each caller only hears about what they may
+see. A slot holding an item from a library they can't open, or above their
+parental rating or blocked by their tag rules, is skipped for them everywhere:
+it is missing from their guide (a gap, like a hole in the schedule), and
+`NowPlaying` treats it as off air. Its id is never sent. A hidden item is not
+announced as `NextItemId` either. A server API key sees everything.
 
-`NowPlaying` answers `204 No Content` when the channel is off air. A gap in the
-schedule is a normal state, not an error. `StartPositionSeconds` is a
+`NowPlaying` answers `204 No Content` when the channel is off air for the
+caller: a gap in the schedule, or a slot they may not see. That is a normal
+state, not an error. `StartPositionSeconds` is a
 join-in-progress offset and **must not** be written back as playback progress.
 
 ### Management API

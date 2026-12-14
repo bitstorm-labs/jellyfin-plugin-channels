@@ -53,4 +53,16 @@ public class GuideViewerTests
 
         Assert.Equal(GuideViewerKind.Nobody, viewer.Kind);
     }
+
+    [Fact]
+    public void The_user_id_claim_without_dashes_is_read()
+    {
+        // Jellyfin writes the Jellyfin-UserId claim as Guid.ToString("N"):
+        // 32 hex digits, no dashes. Misreading it would treat every signed-in
+        // user as nobody and empty their guide.
+        var viewer = GuideViewer.From(Someone.ToString("N"), isApiKeyClaim: "false", inAdministratorRole: false);
+
+        Assert.Equal(GuideViewerKind.User, viewer.Kind);
+        Assert.Equal(Someone, viewer.UserId);
+    }
 }
